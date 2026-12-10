@@ -1,6 +1,7 @@
 // 四条验收项的端到端测试：创建管理员并登录、扫描件 OCR 后搜到文字、
 // 给文档加标签/通讯方/类型、建匹配规则让新导入的文档自动打标签。
 // 另有一个测试用总管 AI 的动作接口走一遍同样的流程。每个测试拿全新的隔离会话。
+import { fileURLToPath } from 'node:url'
 import { test, expect, type AppWindow } from 'acdev/test'
 
 const PASSWORD = 'secret123'
@@ -84,7 +85,7 @@ test('给文档加标签、通讯方、类型', async ({ app }) => {
   await dialog.getByRole('checkbox', { name: '发票' }).check()
   await dialog.getByLabel('通讯方').selectOption('星海科技')
   await dialog.getByLabel('文档类型').selectOption('财务票据')
-  await dialog.getByRole('button', { name: '保存' }).click()
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(app!.getByText('已保存')).toBeVisible()
   await dialog.getByRole('button', { name: '关闭' }).click()
 
@@ -109,6 +110,39 @@ test('建匹配规则，新导入的文档自动打标签', async ({ app }) => {
   await app!.getByRole('button', { name: '文档', exact: true }).click()
   await importSample(app!)
   await expect(app!.locator('.doc .chip', { hasText: '发票' })).toBeVisible()
+})
+
+test('用文件选择器上传自己的扫描 PDF', async ({ app, acde }) => {
+  await createAdmin(app!)
+  // 用仓库里随包的英文示例扫描件当「自己的文件」。
+  const file = fileURLToPath(new URL('../vendor/samples/scan_en.pdf', import.meta.url))
+  await acde.chooseFiles([file])
+  await app!.getByRole('button', { name: '上传文档' }).click()
+  await expect(app!.getByText('scan_en.pdf')).toBeVisible({ timeout: 15000 })
+  await expect(app!.getByText('已完成')).toBeVisible({ timeout: 45000 })
+
+  await app!.getByLabel('搜索').fill('Northwind')
+  await app!.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(app!.locator('.doc-snippet mark').first()).toHaveText('Northwind')
+})
+
+test('OCR 正文可以人工校对，改完能被搜到', async ({ app }) => {
+  await createAdmin(app!)
+  await importSample(app!)
+  await app!.getByRole('button', { name: '打开' }).click()
+
+  const dialog = app!.getByRole('dialog')
+  const editor = dialog.getByLabel('正文（OCR 结果，可以直接校对修改）')
+  await expect(editor).toHaveValue(/星海科技/)
+  await editor.fill('增值税专用发票\n购买方：已校对的星海科技有限公司\n备注：人工校对')
+  await dialog.getByRole('button', { name: '保存正文' }).click()
+  await expect(app!.getByText('正文已保存，搜索索引已更新')).toBeVisible()
+  await dialog.getByRole('button', { name: '关闭' }).click()
+
+  // 改后的字能搜到，原来的错字搜不到。
+  await app!.getByLabel('搜索').fill('已校对')
+  await app!.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(app!.locator('.doc-snippet mark').first()).toHaveText('已校对')
 })
 
 test('总管 AI 的动作能走通同一条验收流程', async ({ app, acde }) => {

@@ -71,7 +71,7 @@ bun install          # 只有 @acde/api 一个开发依赖；OCR 的 wasm 和语
 acdev check          # 检查配置
 acdev build          # 构建到 .acde/
 acdev dev            # 在 acdev 运行时里跑，改代码自动刷新
-acdev test           # 跑 e2e 测试（5 个）
+acdev test           # 跑 e2e 测试（7 个）
 ```
 
 在 Dopame OS 上只要装构建出的应用就能启动，不需要另外装任何东西。
@@ -82,6 +82,7 @@ acdev test           # 跑 e2e 测试（5 个）
 2. 文档页点「导入示例扫描件」（或「上传文档」选自己的扫描 PDF）→ 列表里状态从「排队中」变成「已完成」。
 3. 在「搜索」框输入 `星海科技` → 点「搜索」→ 命中的文档出现，片段里关键词高亮。
 4. 点文档的「打开」→ 勾上标签、选通讯方和文档类型 → 「保存」；标签/通讯方/类型可以先在左侧对应页面新建。
+   同一页里的「正文」文本框可以直接改 OCR 认错的字 → 「保存正文」。
 5. 左侧「匹配规则」：填规则名称、匹配内容（例如 `发票`）、「打标签」选一个标签 → 「新建规则」。
 6. 回到文档页再「导入示例扫描件」→ 新文档处理完后自动带上了规则指定的标签。
 
@@ -96,7 +97,7 @@ acdev test           # 跑 e2e 测试（5 个）
 
 ### 自动化测试
 
-`e2e/paperless.e2e.ts` 里有 5 个测试，每个测试拿一个全新的隔离会话，在真实运行时里走上面的流程：
+`e2e/paperless.e2e.ts` 里有 7 个测试，每个测试拿一个全新的隔离会话，在真实运行时里走上面的流程：
 
 | 测试 | 验证什么 |
 |---|---|
@@ -104,6 +105,8 @@ acdev test           # 跑 e2e 测试（5 个）
 | 导入扫描件，OCR 完成后能搜到其中的文字 | 验收项 2（确认命中来自全文索引而不是模糊匹配兜底） |
 | 给文档加标签、通讯方、类型 | 验收项 3 |
 | 建匹配规则，新导入的文档自动打标签 | 验收项 4 |
+| 用文件选择器上传自己的扫描 PDF | 验收项 2 的另一条路径：走系统文件选择器上传，不靠示例按钮 |
+| OCR 正文可以人工校对，改完能被搜到 | 新功能：改正文后索引同步更新 |
 | 总管 AI 的动作能走通同一条验收流程 | 动作接口：建管理员 → 导入 → 等处理 → 搜索 → 打标签 |
 
 ## 总管 AI 可以调用的动作
@@ -120,7 +123,7 @@ acdev test           # 跑 e2e 测试（5 个）
 | `wait-for-processing` | 等一份文档处理完再返回 | — |
 | `list-documents` | 列文档；给 `query` 就是全文搜索 | OCR 后搜到文字 |
 | `get-document` | 文档详情，含 OCR 正文 | — |
-| `update-document` | 改标题、标签、通讯方、类型 | 加标签、通讯方、类型 |
+| `update-document` | 改标题、正文、标签、通讯方、类型 | 加标签、通讯方、类型 |
 | `delete-document` / `reprocess-document` | 删除 / 重新排队 | — |
 | `list-tags` / `create-tag` / `delete-tag` | 标签 | 加标签 |
 | `list-correspondents` / `create-correspondent` / `delete-correspondent` | 通讯方 | 加通讯方 |
@@ -147,6 +150,7 @@ acdev action paperless-ngx update-document '{"id":1,"tagIds":[1],"correspondentI
 1. **示例扫描件一键导入** —— 随包两份纯图片 PDF（中文发票、英文发票），点一下就能走完「上传 → OCR → 搜索」，不用自己准备扫描件。
 2. **匹配规则一键套用到已有文档** —— 规则建好后可以点「套用到已有文档」，把规则补打到已经处理过的文档上。
 3. **OCR 置信度与页数展示** —— 每份文档显示 OCR 过的页数和平均置信度，便于判断哪份需要人工核对。
+4. **OCR 正文在线校对** —— 文档详情里的正文可以直接改（修 OCR 认错的字），保存后搜索索引同步更新。原项目的界面不能改 OCR 出来的正文。
 
 ## 目录结构
 
@@ -168,9 +172,10 @@ e2e/paperless.e2e.ts     5 个端到端测试
 
 ## 已知问题与差异
 
-- **没有在 Dopame OS 真机上跑过。** 开发机是 Windows：5 个 e2e 测试在 acdev 运行时里全部通过，
-  动作接口另外用 `acdev action` 在开发会话里跑通了整条链路。Linux / Dopame OS 上的验证没有做，
-  CI（`acdev check --platform linux` + `acdev build`）只验证了能构建。
+- **没有在 Dopame OS 真机上跑过。** 开发机是 Windows：7 个 e2e 测试在 acdev 运行时里全部通过，
+  动作接口另外用 `acdev action` 在开发会话里跑通了整条链路。CI（`acdev check --platform linux` + `acdev build`）验证了能构建。
+  也试过用 `acdev vm` 在 Dopame OS 虚拟机里跑同一套 e2e，但宿主机上虚拟机的客户机代理连不上
+  （QGA socket 报 Windows 错误 10055），没跑成，所以 Linux 上的实际运行仍未验证。
 - **后端在 Bun 和 Node.js 下都跑过。** Dopame OS 上是 Bun（`bun:sqlite` + `Bun.serve`）；
   开发机上 `acdev dev` 可能用 Node.js 启动后端，这一版两种运行时都支持（`node:sqlite` + `node:http`）。
 - **只支持 PDF 和图片**（PNG / JPEG / TIFF / WebP）。原项目用 Tika 处理的 Office 文档没有迁移。

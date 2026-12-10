@@ -101,6 +101,7 @@ const handlers = {
     if (denied) return denied
     const patch = {}
     if (args.title !== undefined) patch.title = String(args.title)
+    if (args.content !== undefined) patch.content = String(args.content)
     if (args.tagIds !== undefined) patch.tagIds = (Array.isArray(args.tagIds) ? args.tagIds : []).map(Number)
     if (args.correspondentId !== undefined) patch.correspondentId = number(args.correspondentId)
     if (args.documentTypeId !== undefined) patch.documentTypeId = number(args.documentTypeId)

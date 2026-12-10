@@ -201,6 +201,8 @@ main { padding: 20px 24px 40px; display: grid; gap: 16px; align-content: start; 
 fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; gap: 12px; flex-wrap: wrap; }
 legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
 fieldset label { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-size: 13px; }
+.content { display: grid; gap: 8px; }
+.content textarea { font: 13px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
 .content pre {
   margin: 0;
   padding: 10px;

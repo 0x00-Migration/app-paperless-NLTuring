@@ -100,12 +100,13 @@
     },
     {
       "name": "update-document",
-      "description": "改一份文档的标题、标签、通讯方、类型。用于验收「给文档加标签、通讯方、类型」。",
+      "description": "改一份文档的标题、正文、标签、通讯方、类型。用于验收「给文档加标签、通讯方、类型」。",
       "inputSchema": {
         "type": "object",
         "properties": {
           "id": { "type": "number" },
           "title": { "type": "string" },
+          "content": { "type": "string", "description": "改正文（人工校对 OCR 结果）；改完会重新进搜索索引" },
           "tagIds": { "type": "array", "items": { "type": "number" }, "description": "标签 id 列表，整体替换" },
           "correspondentId": { "type": ["number", "null"], "description": "通讯方 id，null 表示清空" },
           "documentTypeId": { "type": ["number", "null"], "description": "文档类型 id，null 表示清空" }

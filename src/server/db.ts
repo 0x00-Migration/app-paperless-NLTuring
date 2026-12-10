@@ -433,11 +433,19 @@ export function reindexDocument(id: number) {
 
 export function updateDocument(
   id: number,
-  patch: { title?: string; tagIds?: number[]; correspondentId?: number | null; documentTypeId?: number | null },
+  patch: {
+    title?: string
+    content?: string
+    tagIds?: number[]
+    correspondentId?: number | null
+    documentTypeId?: number | null
+  },
 ) {
   const row = getDocumentRow(id)
   if (!row) return null
   if (patch.title !== undefined) db.query('UPDATE documents SET title = ? WHERE id = ?').run(patch.title, id)
+  // 人工校对 OCR 正文：改了正文要重新进索引，否则搜不到改后的字。
+  if (patch.content !== undefined) db.query('UPDATE documents SET content = ? WHERE id = ?').run(patch.content, id)
   if (patch.correspondentId !== undefined) {
     db.query('UPDATE documents SET correspondent_id = ? WHERE id = ?').run(patch.correspondentId, id)
   }

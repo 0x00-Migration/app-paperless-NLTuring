@@ -219,10 +219,11 @@ function renderDetail() {
               <fieldset><legend>标签</legend>${tagChecks}</fieldset>
               <button class="primary" type="submit">保存</button>
             </form>
-            <div class="content">
-              <h3>正文（OCR 结果）</h3>
-              <pre>${esc(document_.content || '（还没有内容，处理完成后这里会出现 OCR 出来的文字）')}</pre>
-            </div>
+            <form class="content" data-form="save-content">
+              <h3>正文（OCR 结果，可以直接校对修改）</h3>
+              <textarea name="content" rows="10" aria-label="正文（OCR 结果，可以直接校对修改）" placeholder="处理完成后这里会出现 OCR 出来的文字">${esc(document_.content)}</textarea>
+              <button type="submit">保存正文</button>
+            </form>
             <div class="detail-actions">
               <a class="link" href="${api.downloadUrl(document_.id)}">下载原文件</a>
               <button data-action="reprocess">重新处理</button>
@@ -487,6 +488,34 @@ async function openDocument(id) {
   }
 }
 
+const UPLOAD_TYPES = [
+  {
+    description: '文档',
+    accept: {
+      'application/pdf': ['.pdf'],
+      'image/png': ['.png'],
+      'image/jpeg': ['.jpg', '.jpeg'],
+      'image/tiff': ['.tif', '.tiff'],
+      'image/webp': ['.webp'],
+    },
+  },
+]
+
+/** 选文件：优先用标准的 showOpenFilePicker，拿不到就退回隐藏的 <input type="file">。 */
+async function pickFiles() {
+  if (typeof window.showOpenFilePicker === 'function') {
+    try {
+      const handles = await window.showOpenFilePicker({ multiple: true, types: UPLOAD_TYPES })
+      return await Promise.all(handles.map((handle) => handle.getFile()))
+    } catch (error) {
+      if (error?.name === 'AbortError') return []
+      throw error
+    }
+  }
+  document.querySelector('#file-input')?.click()
+  return []
+}
+
 async function handleFiles(files) {
   for (const file of files) {
     try {
@@ -587,7 +616,12 @@ app.addEventListener('click', async (event) => {
       render()
       break
     case 'upload':
-      document.querySelector('#file-input')?.click()
+      try {
+        const files = await pickFiles()
+        if (files.length) await handleFiles(files)
+      } catch (error) {
+        toast(`选文件失败：${error.message}`, 'error')
+      }
       break
     case 'sample':
       try {
@@ -696,6 +730,13 @@ app.addEventListener('submit', async (event) => {
       state.detail = answer.document
       toast('已保存')
       await loadKinds()
+      await loadDocuments()
+      return
+    }
+    if (kind === 'save-content') {
+      const answer = await api.updateDocument(state.detail.id, { content: values.content })
+      state.detail = answer.document
+      toast('正文已保存，搜索索引已更新')
       await loadDocuments()
       return
     }

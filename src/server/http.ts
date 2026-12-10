@@ -262,6 +262,7 @@ export async function handleRequest(request: Request): Promise<Response> {
         const body = await readJson(request)
         const patch: any = {}
         if (body.title !== undefined) patch.title = String(body.title)
+        if (body.content !== undefined) patch.content = String(body.content)
         if (body.tagIds !== undefined) patch.tagIds = (Array.isArray(body.tagIds) ? body.tagIds : []).map(Number)
         if (body.correspondentId !== undefined) patch.correspondentId = body.correspondentId === null ? null : Number(body.correspondentId)
         if (body.documentTypeId !== undefined) patch.documentTypeId = body.documentTypeId === null ? null : Number(body.documentTypeId)
