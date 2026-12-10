@@ -133,8 +133,14 @@ export async function warmUp(langs = 'chi_sim+eng') {
 /** 把灰度位图写成 PGM（P5）交给 Leptonica 解码。
  *  这个核心没有导出堆视图（HEAPU8），所以走它的内存文件系统而不是裸指针；
  *  PGM 不需要压缩，比 PNG 快，也不用 bmp-js 那种额外依赖。 */
+/** 分页模式：先自动分页；识别出来几乎没字时，换「整块文字」和「稀疏文字」再试一次。 */
+const PSM_SEQUENCE = ['3', '6', '11']
+
 function recognize(tess: any, api: any, pixels: Uint8Array, width: number, height: number, stride: number) {
-  const header = new TextEncoder().encode(`P5\n${width} ${height}\n255\n`)
+  const header = new TextEncoder().encode(`P5
+${width} ${height}
+255
+`)
   const pgm = new Uint8Array(header.length + width * height)
   pgm.set(header, 0)
   if (stride === width) {
@@ -145,13 +151,24 @@ function recognize(tess: any, api: any, pixels: Uint8Array, width: number, heigh
     }
   }
   tess.FS.writeFile('/input', pgm)
-  const status = api.SetImageFile(1, 0)
-  if (status === 1) throw new Error('Tesseract 读不了这一页的位图')
-  api.Recognize(null)
-  const text = api.GetUTF8Text() ?? ''
-  const confidence = api.MeanTextConf()
-  api.Clear()
-  return { text, confidence: Number.isFinite(confidence) ? confidence : 0 }
+
+  const length = (text: string) => text.replace(/\s+/g, '').length
+  let best = { text: '', confidence: 0 }
+  for (const psm of PSM_SEQUENCE) {
+    api.SetVariable('tessedit_pageseg_mode', psm)
+    const status = api.SetImageFile(1, 0)
+    if (status === 1) throw new Error('Tesseract 读不了这一页的位图')
+    api.Recognize(null)
+    const text = api.GetUTF8Text() ?? ''
+    const confidence = api.MeanTextConf()
+    api.Clear()
+    const candidate = { text, confidence: Number.isFinite(confidence) ? confidence : 0 }
+    if (length(candidate.text) > length(best.text)) best = candidate
+    // 默认模式已经认出不少字就不再折腾，免得空白页白跑两遍。
+    if (length(best.text) >= 16) break
+  }
+  api.SetVariable('tessedit_pageseg_mode', PSM_SEQUENCE[0])
+  return best
 }
 
 // ---------------------------------------------------------------- 渲染
