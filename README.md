@@ -152,6 +152,16 @@ acdev action paperless-ngx update-document '{"id":1,"tagIds":[1],"correspondentI
 3. **OCR 置信度与页数展示** —— 每份文档显示 OCR 过的页数和平均置信度，便于判断哪份需要人工核对。
 4. **OCR 正文在线校对** —— 文档详情里的正文可以直接改（修 OCR 认错的字），保存后搜索索引同步更新。原项目的界面不能改 OCR 出来的正文。
 
+## 验证记录
+
+| 验证了什么 | 在哪验的 | 结果 |
+|---|---|---|
+| 四条验收项 + 上传路径 + 校对 + 动作接口（7 个 e2e） | Windows，acdev 运行时（后端跑 Bun） | 全部通过 |
+| 动作接口整条链路（建管理员 → 导入 → 等 OCR → 搜索 → 打标签） | Windows，`acdev dev` 会话（后端跑 Node.js） | 通过 |
+| 数据不丢：完全退出再打开 | Windows，`acdev dev` 停掉再起 | 管理员账号、文档、OCR 正文都还在 |
+| 配置与构建 | GitHub Actions（ubuntu-24.04）：`acdev check --platform linux` + `acdev build` | 通过 |
+| Dopame OS 实际运行 | `acdev vm` 虚拟机 | **没跑成**：宿主机的客户机代理连不上（见已知问题） |
+
 ## 目录结构
 
 ```
