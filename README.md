@@ -177,7 +177,7 @@ src/
   api.js                 后端接口封装
   styles.css
 vendor/                  随包的 wasm、语言包、示例扫描件
-e2e/paperless.e2e.ts     5 个端到端测试
+e2e/paperless.e2e.ts     7 个端到端测试
 ```
 
 ## 已知问题与差异
