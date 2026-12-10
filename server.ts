@@ -15,6 +15,9 @@ const PORT = Number(process.env.PORT ?? 3000)
 let stopping = false
 
 async function startWorkerProcess() {
+  // 上一个处理进程如果中途被杀，正在处理的那份会停在「处理中」：重新排队。
+  const recovered = recoverStuck()
+  if (recovered) console.log(`[worker] 把 ${recovered} 份没处理完的文档重新排队`)
   const warm = await warmUp(DEFAULT_LANGS)
   if (!warm.ok) console.log(`[worker] OCR 预热失败：${warm.error}`)
   console.log(`[worker] 已启动 pid=${process.pid}`)
@@ -25,6 +28,8 @@ function fallbackWorker(reason: string) {
   if (runtime.workerMode === 'in-process') return
   runtime.workerMode = 'in-process'
   runtime.workerError = reason
+  const recovered = recoverStuck()
+  if (recovered) console.log(`[worker] 把 ${recovered} 份没处理完的文档重新排队`)
   console.log(`[worker] 退回 API 进程内运行（${reason}）`)
   runWorkerLoop(() => stopping).catch((error) => console.error('[worker] 进程内运行出错：', error))
 }

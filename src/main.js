@@ -8,6 +8,7 @@ const toasts = document.querySelector('#toasts')
 const state = {
   ready: false,
   needsSetup: false,
+  bootFailed: false, // 后端一直没应答：这时不能显示登录页，否则建不了管理员
   authError: '',
   user: null,
   page: 'documents',
@@ -79,6 +80,18 @@ function options(items, selected, blank = '（无）') {
 
 function renderAuth() {
   const setup = state.needsSetup
+  if (state.bootFailed) {
+    app.innerHTML = `
+    <div class="auth">
+      <div class="card">
+        <h1>后端还没准备好</h1>
+        <p class="hint">应用的后端没有应答，可能是刚启动还没就绪。</p>
+        <p class="error">${esc(state.authError)}</p>
+        <button class="primary" data-action="retry-boot">重试</button>
+      </div>
+    </div>`
+    return
+  }
   app.innerHTML = `
     <div class="auth">
       <form class="card" data-form="${setup ? 'setup' : 'login'}">
@@ -597,6 +610,13 @@ app.addEventListener('click', async (event) => {
   }
 
   switch (action) {
+    case 'retry-boot':
+      state.ready = false
+      state.bootFailed = false
+      state.authError = ''
+      render()
+      await init()
+      break
     case 'nav':
       state.page = target.dataset.page
       state.confirm = ''
@@ -795,8 +815,19 @@ setInterval(async () => {
 // ---------------------------------------------------------------- 启动
 
 async function init() {
-  try {
-    const setup = await api.setupState()
+  // 后端在窗口打开后才启动，头几秒可能还连不上：多试几次，别急着判失败。
+  let setup = null
+  for (let attempt = 0; attempt < 10 && !setup; attempt++) {
+    try {
+      setup = await api.setupState()
+    } catch (error) {
+      state.authError = String(error.message)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    }
+  }
+  state.bootFailed = !setup
+  if (setup) {
+    state.authError = ''
     state.needsSetup = setup.needsSetup
     if (!state.needsSetup && getToken()) {
       try {
@@ -806,8 +837,6 @@ async function init() {
         setToken('')
       }
     }
-  } catch (error) {
-    state.authError = String(error.message)
   }
   state.ready = true
   setCurrentUser(state.user)

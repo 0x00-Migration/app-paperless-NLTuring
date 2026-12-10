@@ -145,6 +145,21 @@ test('OCR 正文可以人工校对，改完能被搜到', async ({ app }) => {
   await expect(app!.locator('.doc-snippet mark').first()).toHaveText('已校对')
 })
 
+test('核心流程连续走两遍不出错', async ({ app }) => {
+  await createAdmin(app!)
+  // 「跑得稳」：同一套流程连着走两遍，页面不报错、文档数正确累加。
+  for (let round = 1; round <= 2; round++) {
+    await importSample(app!)
+    await expect(app!.locator('.doc')).toHaveCount(round)
+    await app!.getByLabel('搜索').fill('星海科技')
+    await app!.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(app!.locator('.doc-snippet mark').first()).toHaveText('星海科技')
+    await app!.getByRole('button', { name: '清除' }).click()
+    await expect(app!.locator('.doc')).toHaveCount(round)
+    await expect(app!.locator('.toast.error')).toHaveCount(0)
+  }
+})
+
 test('总管 AI 的动作能走通同一条验收流程', async ({ app, acde }) => {
   // 动作的处理函数由页面注册，所以先把窗口打开。
   await expect(app!.getByRole('heading', { name: '创建管理员' })).toBeVisible()
