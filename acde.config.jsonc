@@ -1,27 +1,225 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
+  // Paperless-ngx 迁移版：文档归档与 OCR。前端是 index.html + src/，后端是 server.ts（Bun）。
+  // OCR 用 Tesseract 的 WASM 版、PDF 渲染用 MuPDF 的 WASM 版，都在 vendor/ 里随包；
+  // 数据库是进程内 SQLite。全程不需要现场安装任何东西。
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
+  "id": "paperless-ngx",
+  "label": "Paperless-ngx",
+  "icon": "icon.svg",
   "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "size": [1200, 780],
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  // 总管 AI 可以调用的动作：覆盖四条验收项（创建管理员并登录、上传扫描件 OCR 后搜到、
+  // 给文档加标签/通讯方/类型、建匹配规则自动打标签）。页面启动时就注册处理函数，
+  // 所以还没登录时也能调用 setup-admin / login。
+  "actions": [
+    {
+      "name": "setup-admin",
+      "description": "第一次启动时创建管理员并登录。用于验收「创建管理员并登录」。已经创建过再调用会返回 409。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "description": "管理员用户名，至少 3 个字符" },
+          "password": { "type": "string", "description": "密码，至少 6 位" }
+        },
+        "required": ["username", "password"]
+      }
+    },
+    {
+      "name": "login",
+      "description": "用已有账号登录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "username": { "type": "string" }, "password": { "type": "string" } },
+        "required": ["username", "password"]
+      }
+    },
+    {
+      "name": "logout",
+      "description": "退出登录。",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "upload-document",
+      "description": "导入一份文档（PDF 或图片）并排队做 OCR。用于验收「上传一份扫描 PDF」。path 是本机文件路径；没有路径时用 contentBase64 + filename。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "本机文件路径，例如 C:/Users/me/scan.pdf" },
+          "filename": { "type": "string", "description": "用 contentBase64 时的文件名，例如 scan.pdf" },
+          "contentBase64": { "type": "string", "description": "文件内容的 base64" },
+          "title": { "type": "string", "description": "标题，可选；默认用文件名" }
+        }
+      }
+    },
+    {
+      "name": "import-sample",
+      "description": "导入随包的示例扫描件（纯图片、没有文字层的 PDF），方便直接验收 OCR。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "name": { "type": "string", "enum": ["zh", "en"], "description": "zh=中文发票，en=英文发票，默认 zh" } }
+      }
+    },
+    {
+      "name": "wait-for-processing",
+      "description": "等一份文档处理完（OCR 完成或失败）再返回。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "number", "description": "文档 id" },
+          "timeoutSeconds": { "type": "number", "description": "最多等多少秒，默认 60" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "list-documents",
+      "description": "列出文档；给 query 就是全文搜索。用于验收「OCR 完成后能搜到其中的文字」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "全文搜索词，匹配标题、正文、文件名、标签" },
+          "tagId": { "type": "number" },
+          "correspondentId": { "type": "number" },
+          "typeId": { "type": "number" },
+          "status": { "type": "string", "enum": ["pending", "processing", "done", "failed"] }
+        }
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "get-document",
+      "description": "读一份文档的详情，含 OCR 出来的正文、标签、通讯方、类型。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "update-document",
+      "description": "改一份文档的标题、标签、通讯方、类型。用于验收「给文档加标签、通讯方、类型」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "number" },
+          "title": { "type": "string" },
+          "tagIds": { "type": "array", "items": { "type": "number" }, "description": "标签 id 列表，整体替换" },
+          "correspondentId": { "type": ["number", "null"], "description": "通讯方 id，null 表示清空" },
+          "documentTypeId": { "type": ["number", "null"], "description": "文档类型 id，null 表示清空" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "delete-document",
+      "description": "删除一份文档和它的原文件。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "reprocess-document",
+      "description": "把一份文档重新排队做 OCR。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "list-tags",
+      "description": "列出所有标签及每个标签下的文档数。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create-tag",
+      "description": "新建一个标签。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "name": { "type": "string" }, "color": { "type": "string", "description": "颜色，例如 #2f6fed" } },
+        "required": ["name"]
+      }
+    },
+    {
+      "name": "delete-tag",
+      "description": "删除一个标签。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "list-correspondents",
+      "description": "列出所有通讯方。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create-correspondent",
+      "description": "新建一个通讯方。",
+      "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
+    },
+    {
+      "name": "delete-correspondent",
+      "description": "删除一个通讯方。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "list-document-types",
+      "description": "列出所有文档类型。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create-document-type",
+      "description": "新建一个文档类型。",
+      "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
+    },
+    {
+      "name": "delete-document-type",
+      "description": "删除一个文档类型。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "list-rules",
+      "description": "列出所有匹配规则。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create-rule",
+      "description": "新建一条匹配规则。用于验收「建匹配规则，新导入的文档自动打标签」：文档处理完 OCR 后按规则匹配，命中就打标签、指定通讯方、指定类型。至少要给一个动作。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "规则名称" },
+          "field": { "type": "string", "enum": ["content", "filename", "title"], "description": "匹配哪个字段，默认 content" },
+          "operator": { "type": "string", "enum": ["icontains", "contains", "exact", "regex"], "description": "匹配方式，默认 icontains" },
+          "value": { "type": "string", "description": "匹配内容，例如 发票" },
+          "assignTagId": { "type": "number", "description": "命中后打的标签 id" },
+          "assignCorrespondentId": { "type": "number", "description": "命中后指定的通讯方 id（文档还没有通讯方时才设）" },
+          "assignDocumentTypeId": { "type": "number", "description": "命中后指定的文档类型 id（文档还没有类型时才设）" }
+        },
+        "required": ["name", "value"]
+      }
+    },
+    {
+      "name": "delete-rule",
+      "description": "删除一条匹配规则。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "apply-rule",
+      "description": "把一条规则套用到已经处理过的文档上，返回改动了多少份。",
+      "inputSchema": { "type": "object", "properties": { "id": { "type": "number" } }, "required": ["id"] }
+    },
+    {
+      "name": "status",
+      "description": "运行状态：数据存储、OCR 引擎与语言、处理进程、文档数量。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    }
+  ],
+  "backend": {
+    "entry": "server.ts",
+    "port": 3000,
+    // vendor/ 整个目录带进包：mupdf 与 Tesseract 的 wasm、语言包、示例扫描件。
+    // 后端用运行时 import 加载里面的 JS，acdev 的打包器不会碰它们。
+    "files": ["vendor"]
+  }
 }

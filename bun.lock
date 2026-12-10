@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "my-app",
+      "name": "paperless-ngx",
       "devDependencies": {
         "@acde/api": "file:./.acde-sdk",
       },

@@ -1,5 +1,5 @@
 {
-  "name": "my-app",
+  "name": "paperless-ngx",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,5 +10,6 @@
   "devDependencies": {
     "@acde/api": "file:./.acde-sdk"
   },
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.4.5",
+  "description": "Paperless-ngx 迁移版：文档归档与 OCR（Star Hunter 千星项目迁移挑战赛）"
 }
